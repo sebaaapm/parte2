@@ -1,0 +1,175 @@
+---
+title: "parte2"
+output: html_document
+date: "2026-05-19"
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+
+
+```{r cars}
+library(readr)
+
+datosmuertes <- read_csv(
+  "https://raw.githubusercontent.com/sebaaapm/caso1/refs/heads/main/ratio_muertes_2020_2019_por_provincia.csv"
+)
+datosriqueza <- read_csv(
+  "https://raw.githubusercontent.com/sebaaapm/caso2/refs/heads/main/indice_riqueza_provincias.csv"
+)
+
+datospresidencia <- read_csv(
+  "https://raw.githubusercontent.com/sebaaapm/caso3/refs/heads/main/ratio_keiko_castillo_provincial.csv"
+)
+
+```
+
+
+
+
+```{r}
+
+library(dplyr)
+library(stringi)
+library(cluster)
+library(factoextra)
+
+```
+
+
+```{r}
+
+# ============================================================
+
+# ============================================================
+# 2) Función para normalizar nombres de provincia
+#    -> sin tildes, sin espacios extra, en MAYÚSCULAS
+# ============================================================
+limpiar <- function(x) {
+  x <- stri_trans_general(x, "Latin-ASCII")  # quita tildes/ñ
+  x <- toupper(trimws(x))
+  x
+}
+
+# ============================================================
+# 3) Limpieza específica del archivo de RIQUEZA
+#    Casos en la columna Provincia:
+#      a) "Lima, provincia: Lima"               -> "LIMA"
+#      b) "Madre de Dios prov. de Manu"         -> "MANU"
+#      c) "Provincia Constitucional del Callao" -> "CALLAO"
+# ============================================================
+datosriqueza <- datosriqueza %>%
+  mutate(
+    Provincia_clean = case_when(
+      grepl("provincia:", Provincia)               ~ sub(".*provincia:\\s*", "", Provincia),
+      grepl("prov\\. de", Provincia)               ~ sub(".*prov\\. de\\s*", "", Provincia),
+      grepl("Callao", Provincia, ignore.case=TRUE) ~ "Callao",
+      TRUE                                         ~ Provincia
+    ),
+    Provincia_key = limpiar(Provincia_clean)
+  )
+
+datospresidencia <- datospresidencia %>% mutate(Provincia_key = limpiar(Provincia))
+datosmuertes     <- datosmuertes     %>% mutate(Provincia_key = limpiar(PROVINCIA_FALLECIMIENTO))
+
+# ============================================================
+# 4) MERGE de las tres tablas por Provincia_key
+# ============================================================
+data <- datospresidencia %>%
+  inner_join(datosriqueza, by = "Provincia_key") %>%
+  inner_join(datosmuertes, by = "Provincia_key")
+
+cat("Provincias unidas:", nrow(data), "\n")
+# Revisa qué provincias se quedaron fuera (por si hay nombres que no matchearon)
+setdiff(datospresidencia$Provincia_key, data$Provincia_key)
+
+# ============================================================
+# 5) PREGUNTA 1: Regresión
+#    Y  = Ratio_Keiko_Castillo (2021)
+#    X1 = ratio_2020_2019 (mortalidad)
+#    X2 = indice_aritmetico (riqueza 2017)
+# ============================================================
+modelo <- lm(Ratio_Keiko_Castillo ~ ratio_2020_2019 + indice_aritmetico,
+             data = data)
+summary(modelo)
+# Mira:
+#  - signo y p-value de ratio_2020_2019
+#  - signo y p-value de indice_aritmetico
+# Eso te dice cuál de las 4 alternativas es correcta.
+
+# ============================================================
+# 6) PREGUNTA 2: Clustering en 5 grupos
+#    Mismas variables que la regresión.
+#    Estandarizar SIEMPRE antes de clusterizar.
+# ============================================================
+vars <- data %>% select(ratio_2020_2019, indice_aritmetico) %>% scale()
+
+# ¿Hay outliers? (clave para elegir la técnica)
+boxplot(vars, main = "¿Hay outliers? -> influye en k-means vs k-medoides")
+
+# --- k-means
+set.seed(123)
+km  <- kmeans(vars, centers = 5, nstart = 25)
+sil_km <- mean(silhouette(km$cluster, dist(vars))[, 3])
+
+# --- k-medoides (PAM)  -> robusto a outliers
+pam5    <- pam(vars, k = 5)
+sil_pam <- pam5$silinfo$avg.width
+
+# --- jerárquico aglomerativo (ward)
+hc_agg  <- hclust(dist(vars), method = "ward.D2")
+cl_agg  <- cutree(hc_agg, k = 5)
+sil_agg <- mean(silhouette(cl_agg, dist(vars))[, 3])
+
+# --- jerárquico divisivo (DIANA)
+hc_div  <- diana(vars)
+cl_div  <- cutree(as.hclust(hc_div), k = 5)
+sil_div <- mean(silhouette(cl_div, dist(vars))[, 3])
+
+# Comparar siluetas: el más alto suele ser el mejor candidato
+data.frame(
+  metodo  = c("k-means", "k-medoides (PAM)", "jerarq. aglomerativo", "jerarq. divisivo"),
+  silueta = c(sil_km, sil_pam, sil_agg, sil_div)
+)
+
+```
+
+
+```{r}
+
+
+
+```
+
+
+```{r}
+
+
+
+```
+
+
+```{r}
+
+
+
+```
+
+
+```{r}
+
+
+
+```
+
+
+
+
+
+
+
+
+
+
